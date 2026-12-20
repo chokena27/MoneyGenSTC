@@ -230,7 +230,9 @@
             <i data-lucide="layers" class="w-3.5 h-3.5 text-sky-600"></i>
             เลือกสาขา / ระดับชั้น (<span id="branch-count-label">45</span> สาขา)
           </label>
-          <span id="branch-fee-badge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">2,200 บาท</span>
+          <div class="flex items-center gap-1">
+            <span id="branch-fee-badge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">2,200 บาท</span>
+          </div>
         </div>
         <select id="branch-selector" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 font-sarabun focus:outline-none focus:ring-2 focus:ring-sky-500"></select>
         <label class="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-600 cursor-pointer select-none">
@@ -444,6 +446,22 @@
             </div>
           </div>
 
+          <div class="border border-emerald-200 rounded-xl p-3 bg-emerald-50/70 space-y-2.5">
+            <h3 class="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+              <i data-lucide="file-json" class="w-4 h-4 text-emerald-600"></i> บันทึก / นำเข้าไฟล์ตั้งค่า JSON (ยอดเงินแยกสาขา)
+            </h3>
+            <p class="text-[11px] text-emerald-800 leading-relaxed">บันทึกเป็นไฟล์ <code>.json</code> เพื่อเปิดแก้ไขยอดเงินของแต่ละสาขา (ปวช. / ปวส. / ทล.บ.) ได้โดยไม่ต้องตั้งค่าซ้ำ แล้วนำเข้ากลับมาใช้งานได้ทันที</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-export-json" type="button" class="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i> บันทึกไฟล์ JSON
+              </button>
+              <label class="cursor-pointer inline-flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i> นำเข้าไฟล์ JSON
+                <input type="file" id="inp-import-json" accept=".json,application/json" class="hidden">
+              </label>
+            </div>
+          </div>
+
           <button id="btn-reset-defaults" type="button" class="w-full py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-600 transition flex items-center justify-center gap-1.5">
             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> คืนค่าข้อความตั้งค่าเริ่มต้นทั้งหมด
           </button>
@@ -451,6 +469,16 @@
 
         <!-- TAB 4: TUNGNGERN QR CONFIG -->
         <section id="tab-qr" class="space-y-3 hidden">
+          <div class="rounded-xl border border-sky-200 bg-sky-50/80 px-3 py-2.5">
+            <label class="flex items-start gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="chk-show-thaiqr-card" class="mt-0.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500">
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-sky-900">แสดงการ์ด THAI QR PAYMENT (รูปใหญ่ด้านขวาบน)</div>
+                <div class="text-[11px] text-sky-700">หากปิดไว้ รูปการ์ดใหญ่ด้านบนจะถูกซ่อน แต่ <strong>QR Code เล็กด้านล่าง (ใบแจ้งหนี้) จะแสดงทุกใบเสมอ</strong></div>
+              </div>
+            </label>
+          </div>
+
           <div id="qr-lock-banner" class="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2">
             <div class="flex items-center gap-2 min-w-0">
               <i id="qr-lock-icon" data-lucide="lock" class="w-4 h-4 text-amber-600 shrink-0"></i>
@@ -4122,6 +4150,8 @@
       shortLevel: "ปวช.1",
       qrBranch: "ช่างยนต์",
       tpnHeader: "(ท-ป-น)",
+      showThaiQrCard: true,
+      branchFees: {},
       tuitionFee: 2200,
       fineFee: 0,
       paymentTitle: "กำหนดการชำระเงิน ปวช.",
@@ -4371,6 +4401,153 @@
     // =========================================================================
     // MULTI-BRANCH / MULTI-TAB MANAGEMENT
     // =========================================================================
+    function getBranchKey(b) {
+      return b ? (b.id || b.sheetName) : "";
+    }
+
+    function getBranchEffectiveFee(b) {
+      const k = getBranchKey(b);
+      if (state.branchFees && state.branchFees[k]) {
+        return (Number(state.branchFees[k].tuitionFee) || 0) + (Number(state.branchFees[k].fineFee) || 0);
+      }
+      return (Number(b && b.tuitionFee) || Number(state.tuitionFee) || 0) + (Number(b && b.fineFee) || 0);
+    }
+
+    function saveCurrentBranchFee() {
+      const b = branches[currentBranchIdx];
+      if (!b) return;
+      if (!state.branchFees) state.branchFees = {};
+      const k = getBranchKey(b);
+      const tuition = Number(state.tuitionFee) || 0;
+      const fine = Number(state.fineFee) || 0;
+      state.branchFees[k] = {
+        sheetName: b.sheetName,
+        branchName: b.branchName,
+        tuitionFee: tuition,
+        fineFee: fine
+      };
+      b.tuitionFee = tuition;
+      b.fineFee = fine;
+      saveState();
+    }
+
+    function exportSettingsJSON() {
+      // รวมยอดเงินของทุกสาขา (ถ้าสาขาไหนยังไม่เคยแก้ จะใช้ยอดเริ่มต้นของสาขานั้น)
+      const branchFeesMap = {};
+      branches.forEach(b => {
+        const k = getBranchKey(b);
+        const saved = state.branchFees && state.branchFees[k];
+        branchFeesMap[k] = {
+          sheetName: b.sheetName,
+          branchName: b.branchName,
+          tuitionFee: saved ? Number(saved.tuitionFee) : (Number(b.tuitionFee) || Number(state.tuitionFee) || 0),
+          fineFee: saved ? Number(saved.fineFee) : (Number(b.fineFee) || 0)
+        };
+      });
+
+      const payload = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        settings: {
+          collegeName: state.collegeName,
+          termTitle: state.termTitle,
+          termShort: state.termShort,
+          programLine: state.programLine,
+          branchName: state.branchName,
+          shortLevel: state.shortLevel,
+          qrBranch: state.qrBranch,
+          tpnHeader: state.tpnHeader,
+          tuitionFee: Number(state.tuitionFee) || 0,
+          fineFee: Number(state.fineFee) || 0,
+          paymentTitle: state.paymentTitle,
+          paymentDate: state.paymentDate,
+          topNotes: state.topNotes,
+          bottomNote1: state.bottomNote1,
+          bottomNote2: state.bottomNote2,
+          slipFooterNote: state.slipFooterNote,
+          showThaiQrCard: state.showThaiQrCard !== false,
+          qr: state.qr
+        },
+        branchFees: branchFeesMap
+      };
+
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "stc_registration_settings.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      showToast(`บันทึก stc_registration_settings.json แล้ว (${Object.keys(branchFeesMap).length} สาขา)`, "success");
+    }
+
+    function importSettingsJSON(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const obj = JSON.parse(e.target.result);
+          const cfg = obj.settings || obj;
+          if (cfg && typeof cfg === "object") {
+            const keys = [
+              "collegeName", "termTitle", "termShort", "programLine",
+              "branchName", "shortLevel", "qrBranch", "tpnHeader",
+              "tuitionFee", "fineFee", "paymentTitle", "paymentDate",
+              "topNotes", "bottomNote1", "bottomNote2", "slipFooterNote",
+              "showThaiQrCard"
+            ];
+            keys.forEach(k => {
+              if (cfg[k] !== undefined) state[k] = cfg[k];
+            });
+            if (cfg.qr && typeof cfg.qr === "object") {
+              state.qr = Object.assign({}, state.qr, cfg.qr);
+            }
+          }
+
+          let updatedCount = 0;
+          if (obj.branchFees && typeof obj.branchFees === "object") {
+            if (!state.branchFees) state.branchFees = {};
+            Object.entries(obj.branchFees).forEach(([k, val]) => {
+              if (!val || typeof val !== "object") return;
+              const tuition = Number(val.tuitionFee) || 0;
+              const fine = Number(val.fineFee) || 0;
+              state.branchFees[k] = {
+                sheetName: val.sheetName || k,
+                branchName: val.branchName || "",
+                tuitionFee: tuition,
+                fineFee: fine
+              };
+              const match = branches.find(b => getBranchKey(b) === k || (val.sheetName && b.sheetName === val.sheetName));
+              if (match) {
+                match.tuitionFee = tuition;
+                match.fineFee = fine;
+                updatedCount++;
+              }
+            });
+
+            // Sync current branch fee if present
+            const cur = branches[currentBranchIdx];
+            if (cur && state.branchFees[getBranchKey(cur)]) {
+              state.tuitionFee = state.branchFees[getBranchKey(cur)].tuitionFee;
+              state.fineFee = state.branchFees[getBranchKey(cur)].fineFee;
+            }
+          }
+
+          saveState();
+          syncInputsFromState();
+          renderBranchSelector();
+          renderCourseEditor();
+          renderLivePreview();
+          showToast(`นำเข้าไฟล์ตั้งค่า JSON สำเร็จ (อัปเดตยอดเงิน ${updatedCount} สาขา)`, "success");
+        } catch (err) {
+          console.error(err);
+          showToast("ไฟล์ JSON ไม่ถูกต้อง กรุณาตรวจสอบรูปแบบไฟล์", "error");
+        }
+      };
+      reader.readAsText(file, "utf-8");
+    }
+
     function renderBranchSelector() {
       const sel = document.getElementById("branch-selector");
       if (!sel) return;
@@ -4387,7 +4564,7 @@
       const keys = [...order.filter(k => groups[k]), ...Object.keys(groups).filter(k => !order.includes(k))];
       sel.innerHTML = keys.map(g => {
         const opts = groups[g].map(({ b, idx }) =>
-          `<option value="${idx}">${esc(b.sheetName)} (${b.courses.length} วิชา)</option>`
+          `<option value="${idx}">${esc(b.sheetName)} (${b.courses.length} วิชา • ${fmtNum(getBranchEffectiveFee(b))} ฿)</option>`
         ).join("");
         return `<optgroup label="${esc(g)} (${groups[g].length} สาขา)">${opts}</optgroup>`;
       }).join("");
@@ -4412,10 +4589,17 @@
       if (b.shortLevel) state.shortLevel = b.shortLevel;
       if (b.tpnHeader) state.tpnHeader = b.tpnHeader;
 
-      // ดึงยอดเงินเฉพาะเมื่อผู้ใช้ติ๊ก "ดึงยอดค่าลงทะเบียนจากไฟล์ Excel ด้วย"
-      const pullFeeChk = document.getElementById("chk-pull-fee");
-      if (pullFeeChk && pullFeeChk.checked && typeof b.tuitionFee === "number" && b.tuitionFee > 0) {
-        state.tuitionFee = b.tuitionFee;
+      // ตรวจสอบยอดเงินที่บันทึกแยกไว้สำหรับสาขานี้ก่อนเสมอ
+      const bKey = b.id || b.sheetName;
+      if (state.branchFees && state.branchFees[bKey]) {
+        state.tuitionFee = Number(state.branchFees[bKey].tuitionFee) || 0;
+        state.fineFee = Number(state.branchFees[bKey].fineFee) || 0;
+      } else {
+        const pullFeeChk = document.getElementById("chk-pull-fee");
+        if (pullFeeChk && pullFeeChk.checked && typeof b.tuitionFee === "number" && b.tuitionFee > 0) {
+          state.tuitionFee = b.tuitionFee;
+          state.fineFee = Number(b.fineFee) || 0;
+        }
       }
 
       saveState();
@@ -4556,7 +4740,9 @@
 
                 <!-- Embedded TungNgern QR Card (Canvas-rendered PNG for zero PDF text distortion) -->
                 <div style="padding:5px 6px; flex:1; display:flex; align-items:center; justify-content:center;">
-                  <div id="${uniqueQrId1}" style="width:198px; min-height:270px; display:flex; align-items:center; justify-content:center;"></div>
+                  ${state.showThaiQrCard !== false
+                    ? `<div id="${uniqueQrId1}" style="width:198px; min-height:270px; display:flex; align-items:center; justify-content:center;"></div>`
+                    : `<div id="${uniqueQrId1}" style="display:none;"></div>`}
                 </div>
 
                 <!-- Total & Baht Text -->
@@ -4873,12 +5059,16 @@
       const el1 = container.querySelector("#" + id1);
       const el2 = container.querySelector("#" + id2);
       const total = getTotalAmount();
-      const cardUrl = makeTungNgernCardDataUrl(payload, student, total);
+      const cardUrl = state.showThaiQrCard !== false ? makeTungNgernCardDataUrl(payload, student, total) : "";
       const qrUrl = makeQRDataUrl(payload, 360);
       if (el1) {
-        el1.innerHTML = cardUrl
-          ? `<img src="${cardUrl}" alt="QR ถุงเงิน" style="width:198px; height:278px; display:block; margin:0 auto;">`
-          : "";
+        if (state.showThaiQrCard !== false) {
+          el1.innerHTML = cardUrl
+            ? `<img src="${cardUrl}" alt="QR ถุงเงิน" style="width:198px; height:278px; display:block; margin:0 auto;">`
+            : "";
+        } else {
+          el1.innerHTML = "";
+        }
       }
       if (el2) {
         el2.innerHTML = qrUrl
@@ -5058,6 +5248,8 @@
       document.getElementById("inp-qr-aid").value = state.qr.aid;
       document.getElementById("inp-qr-merchant").value = state.qr.merchantName;
       document.getElementById("inp-qr-account").value = state.qr.accountName;
+      const qrChk = document.getElementById("chk-show-thaiqr-card");
+      if (qrChk) qrChk.checked = state.showThaiQrCard !== false;
     }
 
     function bindInput(id, setter) {
@@ -5792,13 +5984,30 @@
         applyBranch(parseInt(e.target.value, 10) || 0);
       });
 
-      // Sync badge when fee changes
+      // Sync badge & save fee per branch when fee changes
       const updateFeeBadge = () => {
+        saveCurrentBranchFee();
         const b = document.getElementById("branch-fee-badge");
         if (b) b.textContent = `${fmtNum(getTotalAmount())} บาท`;
+        renderBranchSelector();
       };
       document.getElementById("inp-tuition").addEventListener("input", updateFeeBadge);
       document.getElementById("inp-fine").addEventListener("input", updateFeeBadge);
+
+      // Toggle big THAI QR PAYMENT card visibility (small QR always shown)
+      document.getElementById("chk-show-thaiqr-card").addEventListener("change", (e) => {
+        state.showThaiQrCard = e.target.checked;
+        saveState();
+        renderLivePreview();
+        showToast(state.showThaiQrCard ? "แสดงการ์ด THAI QR PAYMENT แล้ว" : "ซ่อนการ์ด THAI QR PAYMENT แล้ว (คงเหลือ QR เล็กด้านล่าง)", "info");
+      });
+
+      // JSON Settings Export / Import
+      document.getElementById("btn-export-json").addEventListener("click", exportSettingsJSON);
+      document.getElementById("inp-import-json").addEventListener("change", (e) => {
+        if (e.target.files[0]) importSettingsJSON(e.target.files[0]);
+        e.target.value = "";
+      });
 
       // QR TungNgern Edit Lock (locked by default)
       let qrEditUnlocked = false;
